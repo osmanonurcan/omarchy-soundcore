@@ -620,18 +620,15 @@ Panel {
                 width: parent.width
                 spacing: Style.space(8)
 
-                TextField {
+                PlainTextField {
                   id: profileName
                   width: parent.width - saveButton.width - cancelButton.width - 2 * parent.spacing
                   placeholderText: "Profile name"
                   maximumLength: 64
                   foreground: root.bar.foreground
-                  font.family: root.bar.fontFamily
+                  fontFamily: root.bar.fontFamily
                   onAccepted: root.saveProfile(text)
-                  Keys.onEscapePressed: function(event) {
-                    root.stopNaming()
-                    event.accepted = true
-                  }
+                  onEscapePressed: root.stopNaming()
                 }
 
                 Button {
