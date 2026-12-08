@@ -18,7 +18,16 @@ Column {
   // and the devices in it the headphones were asked to forget but kept.
   property string adapter: ""
   property var kept: []
+  // The address of the headphones this setting belongs to; once others are
+  // shown, a half-confirmed action or forget, or an open dropdown, is dropped.
+  property string headphones: ""
   readonly property bool popupOpen: dropdown.popupOpen
+
+  onHeadphonesChanged: {
+    root.armed = false
+    root.armedMac = ""
+    dropdown.close()
+  }
 
   // The user picked `value`.
   signal edited(var value)

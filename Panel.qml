@@ -19,26 +19,35 @@ Panel {
   property var device: ({ connected: false })
   property var status: ({ connected: false })
   property var pendingBands: []
+  // The headphones `pendingBands` were read from.
+  property string bandsMac: ""
   property var draggingFlags: [false, false, false, false, false, false, false, false]
   readonly property bool anyDragging: draggingFlags.indexOf(true) !== -1
 
   // Writes not yet confirmed by the device, in the order they're sent.
   // Queued ones wait for the in-flight soundcore-set to finish, then go out
-  // together in one call.
+  // together in one call. Each is for the headphones connected when it was
+  // made, and goes to them alone: if others connect in the meantime, the
+  // queued ones are dropped and the in-flight one's result is set aside.
   property var queuedWrites: []
   property var inflightWrites: []
   property string writeError: ""
-  // A device asked to be forgotten, { id, mac }, until a full read after the
-  // request shows whether the headphones did; and the devices they kept
-  // anyway, by address.
+  // A device asked to be forgotten, { id, mac, headphones }, until a full
+  // read of those headphones after the request shows whether they did; and
+  // the devices the headphones at `keptBy` kept anyway, by address.
   property var pendingForget: null
   property var keptDevices: []
+  property string keptBy: ""
   property bool refreshQueued: false
 
-  // The bands each preset and saved profile sets, as the device reported
-  // them, so picking one again moves the sliders without waiting.
+  // The bands each preset and saved profile sets, as the headphones at
+  // `knownBandsMac` reported them, so picking one again moves the sliders
+  // without waiting. Saved profiles are each headset's own, so two of the
+  // same model can give one name different bands.
   property var knownBands: ({})
-  property string knownBandsModel: ""
+  property string knownBandsMac: ""
+  // The headphones the panel last showed, "" for none.
+  property string shownMac: ""
 
   // Settings drawn as rows. Reassigned only when the rows change, so a status
   // update doesn't rebuild them under the pointer.
@@ -102,30 +111,66 @@ Panel {
 
   function updateStatus(raw) {
     var parsed = Model.parseStatus(raw)
-    if (parsed.detailed && !parsed.error) learnBands(parsed.model, parsed.values)
-    if (parsed.detailed && !parsed.error) checkForget(parsed.schema)
+    if (parsed.detailed && !parsed.error) learnBands(parsed.mac, parsed.values)
+    if (parsed.detailed && !parsed.error) checkForget(parsed)
     root.device = Model.mergeStatus(root.device, parsed)
+    dropOtherDevices()
     showStatus()
   }
 
+  // The address of the headphones the panel shows, or "" with none connected.
+  function deviceMac() {
+    return root.device.connected && root.device.mac ? root.device.mac : ""
+  }
+
+  // Forget what was pending for headphones that are no longer the ones
+  // connected, so none of it reaches, or shows on, others.
+  function dropOtherDevices() {
+    var mac = deviceMac()
+    if (mac !== root.shownMac) {
+      root.shownMac = mac
+      disarm()
+    }
+    root.queuedWrites = Model.writesFor(root.queuedWrites, mac)
+    if (root.pendingForget && root.pendingForget.headphones !== mac) root.pendingForget = null
+    if (mac !== "" && mac !== root.keptBy) {
+      root.keptDevices = []
+      root.keptBy = mac
+    }
+  }
+
   function showStatus() {
-    root.status = Model.withPendingWrites(root.device, root.inflightWrites, root.queuedWrites)
+    var mac = deviceMac()
+    root.status = Model.withPendingWrites(root.device,
+      Model.writesFor(root.inflightWrites, mac), Model.writesFor(root.queuedWrites, mac))
     syncBands()
   }
 
   // Only from values the device reported, never from what the panel shows
   // ahead of it.
-  function learnBands(model, values) {
-    if (model !== root.knownBandsModel) {
+  function learnBands(mac, values) {
+    if (mac !== root.knownBandsMac) {
       root.knownBands = ({})
-      root.knownBandsModel = model || ""
+      root.knownBandsMac = mac || ""
     }
     root.knownBands = Model.learnBands(root.knownBands, values)
   }
 
   function syncBands() {
     var bands = root.status.values ? root.status.values.volumeAdjustments : null
-    if (Array.isArray(bands) && !root.anyDragging) root.pendingBands = bands.slice()
+    if (!Array.isArray(bands) || root.anyDragging) return
+    root.pendingBands = bands.slice()
+    root.bandsMac = deviceMac()
+  }
+
+  // Other headphones are now shown: a change begun on the last ones, a
+  // second click that would confirm it included, mustn't carry over. Rows
+  // do the same for their own (SettingControl.headphones).
+  function disarm() {
+    root.writeError = ""
+    root.deleteArmed = false
+    if (root.namingProfile) stopNaming()
+    profileDropdown.close()
   }
 
   function syncRows() {
@@ -169,7 +214,7 @@ Panel {
   function forgetDevice(id, mac) {
     var setting = settingFor(id)
     if (!setting || !root.connected) return
-    root.pendingForget = { id: id, mac: mac }
+    root.pendingForget = { id: id, mac: mac, headphones: deviceMac() }
     root.keptDevices = root.keptDevices.filter(function(kept) { return kept !== mac })
     root.device = Model.withOptionRemoved(root.device, id, mac)
     enqueue(Model.forgetCommand(setting, mac))
@@ -178,30 +223,32 @@ Panel {
   // Some headphones acknowledge a forget and keep the device anyway; the
   // device's row says so rather than let it quietly come back. Only a read
   // made after the request went out counts.
-  function checkForget(schema) {
+  function checkForget(parsed) {
     var pending = root.pendingForget
-    if (!pending || root.inflightWrites.length > 0 || root.queuedWrites.length > 0) return
+    if (!pending || parsed.mac !== pending.headphones) return
+    if (root.inflightWrites.length > 0 || root.queuedWrites.length > 0) return
     root.pendingForget = null
-    if (Model.remembers(schema, pending.id, pending.mac)) root.keptDevices = root.keptDevices.concat([pending.mac])
+    if (Model.remembers(parsed.schema, pending.id, pending.mac)) root.keptDevices = root.keptDevices.concat([pending.mac])
   }
 
   function enqueue(entry) {
-    root.queuedWrites = Model.queueWrite(root.queuedWrites, entry)
+    var mac = deviceMac()
+    if (mac === "") return
+    root.queuedWrites = Model.queueWrite(root.queuedWrites, Model.forDevice(entry, mac))
     showStatus()
     flushWrites()
   }
 
   function flushWrites() {
-    if (setProc.running || root.queuedWrites.length === 0) return
-    if (!root.status.mac) {
-      root.queuedWrites = []
-      return
-    }
-    root.inflightWrites = root.queuedWrites
+    if (setProc.running) return
+    var mac = deviceMac()
+    var writes = Model.writesFor(root.queuedWrites, mac)
     root.queuedWrites = []
+    if (writes.length === 0) return
+    root.inflightWrites = writes
     // Read every setting back over the same connection: a write can change
     // others, like a preset changing the bands.
-    setProc.command = [root.setScript, root.status.mac]
+    setProc.command = [root.setScript, mac]
       .concat(Model.getArgs(Model.readableIds(root.schemaList)))
       .concat(Model.setArgs(root.inflightWrites))
     setProc.running = true
@@ -210,10 +257,18 @@ Panel {
   function finishWrite(exitCode, exitStatus) {
     var ok = exitCode === 0 && exitStatus === 0
     var sent = root.inflightWrites
-    var readBack = ok ? Model.parseValues(setOut.text) : null
     root.inflightWrites = []
+    // Headphones that are no longer connected: what they read back, or why
+    // the write failed, says nothing about the ones the panel shows now.
+    if (sent.length === 0 || sent[0].mac !== deviceMac()) {
+      root.writeError = ""
+      showStatus()
+      flushWrites()
+      return
+    }
+    var readBack = ok ? Model.parseValues(setOut.text) : null
     root.writeError = ok ? "" : Model.errorMessage(setErr.text, exitCode)
-    if (readBack) learnBands(root.device.model, readBack)
+    if (readBack) learnBands(root.device.mac, readBack)
     root.device = Model.afterWrite(root.device, sent, readBack)
     showStatus()
     if (root.queuedWrites.length > 0) flushWrites()
@@ -277,7 +332,15 @@ Panel {
     root.pendingBands = next
   }
 
+  // Only to the headphones the bands came from: the other seven are theirs.
+  // A drag held while other headphones connected is dropped, and theirs
+  // shown. PanelSlider ends the drag before it reports the release, so the
+  // bands can't be synced any earlier than here.
   function commitBands() {
+    if (root.bandsMac !== deviceMac()) {
+      syncBands()
+      return
+    }
     setSetting("volumeAdjustments", root.pendingBands.slice())
   }
 
@@ -347,6 +410,7 @@ Panel {
       bar: root.bar
       adapter: root.status.adapter || ""
       kept: root.keptDevices
+      headphones: root.shownMac
       onEdited: function(v) { root.setSetting(row.modelData, v) }
       onForget: function(mac) { root.forgetDevice(row.modelData, mac) }
       onPopupOpenChanged: root.notePopup(popupOpen)

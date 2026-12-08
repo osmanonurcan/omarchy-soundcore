@@ -396,6 +396,17 @@ function queueWrite(queue, entry) {
   return next
 }
 
+// A pending write for the headphones at `mac`: it's sent to them, and only
+// them, whichever device is connected by the time it goes out.
+function forDevice(entry, mac) {
+  return Object.assign({}, entry, { mac: mac })
+}
+
+// The pending writes meant for the headphones at `mac` (none if it's empty).
+function writesFor(entries, mac) {
+  return entries.filter(function(entry) { return !!mac && entry.mac === mac })
+}
+
 function hasCommand(entries) {
   for (var i = 0; i < entries.length; i++) if (entries[i].command) return true
   return false
@@ -642,6 +653,8 @@ if (typeof module !== "undefined") {
     writeEntry: writeEntry,
     profileCommand: profileCommand,
     queueWrite: queueWrite,
+    forDevice: forDevice,
+    writesFor: writesFor,
     hasCommand: hasCommand,
     setArgs: setArgs,
     getArgs: getArgs,

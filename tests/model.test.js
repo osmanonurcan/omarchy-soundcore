@@ -232,6 +232,24 @@ test("queueWrite never moves a write across a profile command", () => {
   ])
 })
 
+test("writesFor keeps only the writes made for the given headphones", () => {
+  const other = "11:22:33:44:55:66"
+  const entry = Model.writeEntry(setting("ambientSoundMode"), "Transparency", {})
+  const mine = Model.forDevice(entry, detailed.mac)
+  const theirs = Model.forDevice(Model.writeEntry(setting("windNoiseSuppression"), true, {}), other)
+  assert.equal(entry.mac, undefined, "input must not be mutated")
+  assert.deepEqual(Model.writesFor([mine, theirs], detailed.mac), [mine])
+  assert.deepEqual(Model.writesFor([mine, theirs], other), [theirs])
+  assert.deepEqual(Model.writesFor([mine, theirs], ""), [], "nothing goes out with no headphones connected")
+  assert.deepEqual(Model.writesFor([entry], undefined), [], "a write for no headphones goes nowhere")
+})
+
+test("queueWrite keeps the headphones a write is for", () => {
+  const first = Model.forDevice(Model.writeEntry(setting("ambientSoundMode"), "Normal", {}), detailed.mac)
+  const second = Model.forDevice(Model.writeEntry(setting("ambientSoundMode"), "Transparency", {}), detailed.mac)
+  assert.deepEqual(Model.writesFor(Model.queueWrite([first], second), detailed.mac), [second])
+})
+
 test("profileCommand: deleting the active profile shows it as unsaved", () => {
   assert.deepEqual(Model.profileCommand("Work", true, { customEqualizerProfile: "Work" }).overlay, { customEqualizerProfile: null })
   assert.deepEqual(Model.profileCommand("Work", true, { customEqualizerProfile: "Home" }).overlay, {})

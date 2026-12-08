@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "id": "io.github.osmanonurcan.soundcore",
   "name": "Soundcore Control",
-  "version": "1.2.3",
+  "version": "1.2.4",
   "author": "osmanonurcan",
   "license": "MIT",
   "description": "Bar widget for Soundcore headphones and earbuds: Liberty, Life, Space and the other models OpenSCQ30 supports. Switch sound mode and noise canceling, pick an EQ preset or tune the custom EQ, save your own EQ profiles and see battery levels. Whatever else your model offers shows up too, like touch controls, volume limit, auto power off, dual connections and lights. Installs OpenSCQ30 for you and registers new headphones automatically.",
