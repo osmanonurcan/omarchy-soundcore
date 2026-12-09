@@ -411,6 +411,7 @@ Panel {
       adapter: root.status.adapter || ""
       kept: root.keptDevices
       headphones: root.shownMac
+      flickable: scrollArea.contentItem
       onEdited: function(v) { root.setSetting(row.modelData, v) }
       onForget: function(mac) { root.forgetDevice(row.modelData, mac) }
       onPopupOpenChanged: root.notePopup(popupOpen)
@@ -795,7 +796,9 @@ Panel {
                       root.commitBands()
                     }
 
-                    WheelScroll {}
+                    WheelScroll {
+                      flickable: scrollArea.contentItem
+                    }
                   }
                 }
               }

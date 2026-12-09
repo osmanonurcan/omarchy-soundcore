@@ -21,6 +21,8 @@ Column {
   // The address of the headphones this setting belongs to; once others are
   // shown, a half-confirmed action or forget, or an open dropdown, is dropped.
   property string headphones: ""
+  // The panel's scroll area, so the mouse wheel over a slider scrolls it.
+  property Flickable flickable: null
   readonly property bool popupOpen: dropdown.popupOpen
 
   onHeadphonesChanged: {
@@ -306,7 +308,10 @@ Column {
     value: root.value === undefined || root.value === null ? root.range.min : Number(root.value)
     onReleased: function(v) { root.edited(root.snap(v)) }
 
-    WheelScroll {}
+    WheelScroll {
+      enabled: root.flickable !== null
+      flickable: root.flickable
+    }
   }
 
   // The hues along the slider, under its track.
